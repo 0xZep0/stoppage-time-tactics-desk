@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STOPPAGE TIME — Floodlit Tactics Desk</title>
+<style>
+  :root{
+    --bone:#e9e4d2; --bone-dim:#d8d2ba; --ink:#14231a; --green:#0e3b24; --green-2:#14532d;
+    --acid:#f2d13c; --brass:#c9a227; --red:#b3402e;
+    --mono:"IBM Plex Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+    --cond:"Arial Narrow","Liberation Sans Narrow","Helvetica Neue Condensed",sans-serif;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{background:var(--bone); color:var(--ink); font-family:var(--mono);}
+  body{min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px;}
+  body::before{ /* paper grain */
+    content:""; position:fixed; inset:0; pointer-events:none; opacity:.5; mix-blend-mode:multiply;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.3 0 0 0 0 0.18 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .sheet{position:relative; width:min(1240px,100%); border:2px solid var(--ink); background:var(--bone);
+    box-shadow:10px 10px 0 rgba(20,35,26,.18); padding:14px 16px 12px;}
+  .crop{position:absolute; width:18px; height:18px; border-color:var(--ink); border-style:solid; border-width:0;}
+  .crop.tl{top:-2px;left:-2px;border-top-width:3px;border-left-width:3px}
+  .crop.tr{top:-2px;right:-2px;border-top-width:3px;border-right-width:3px}
+  .crop.bl{bottom:-2px;left:-2px;border-bottom-width:3px;border-left-width:3px}
+  .crop.br{bottom:-2px;right:-2px;border-bottom-width:3px;border-right-width:3px}
+  header{display:flex; justify-content:space-between; align-items:flex-end; border-bottom:2px solid var(--ink); padding-bottom:8px; margin-bottom:10px;}
+  .mast h1{font-family:var(--cond); font-weight:700; font-size:clamp(26px,4vw,44px); letter-spacing:.14em; line-height:.95; text-transform:uppercase;}
+  .mast h1 .mis{color:var(--green-2); text-shadow:2px 2px 0 rgba(242,209,60,.55);}
+  .mast p{font-size:10px; letter-spacing:.28em; text-transform:uppercase; margin-top:4px;}
+  .headmeta{text-align:right; font-size:10px; letter-spacing:.18em; text-transform:uppercase; line-height:1.7;}
+  .headmeta b{background:var(--ink); color:var(--bone); padding:1px 6px; letter-spacing:.2em;}
+  main{display:grid; grid-template-columns:minmax(0,1fr) 248px; gap:14px;}
+  .pitchwrap{position:relative;}
+  .figlabel{display:flex; justify-content:space-between; font-size:9px; letter-spacing:.3em; text-transform:uppercase; margin-bottom:5px;}
+  canvas#pitch{display:block; width:100%; height:auto; border:2px solid var(--ink); background:var(--green); cursor:crosshair;}
+  .underbar{display:flex; justify-content:space-between; align-items:center; margin-top:7px; font-size:10px; letter-spacing:.14em; text-transform:uppercase;}
+  .keys b{border:1px solid var(--ink); padding:0 4px; font-weight:700; background:#fff8;}
+  button{font-family:var(--mono); cursor:pointer;}
+  #rematchTop{background:var(--ink); color:var(--bone); border:2px solid var(--ink); padding:5px 12px; font-size:10px; letter-spacing:.22em; text-transform:uppercase;}
+  #rematchTop:hover{background:var(--green-2);}
+  aside{display:flex; flex-direction:column; gap:12px;}
+  .panel{border:2px solid var(--ink); padding:9px 10px 10px; background:var(--bone);}
+  .panel h2{font-size:9px; letter-spacing:.32em; text-transform:uppercase; border-bottom:1px solid var(--ink); padding-bottom:5px; margin-bottom:8px; display:flex; justify-content:space-between;}
+  .score{display:flex; align-items:stretch; justify-content:space-between; gap:8px;}
+  .team{flex:1; text-align:center;}
+  .team .tname{font-size:9px; letter-spacing:.24em; text-transform:uppercase; margin-bottom:5px;}
+  .tile{display:inline-block; min-width:52px; padding:4px 0 2px; background:var(--ink); color:var(--bone);
+    font-family:var(--cond); font-weight:700; font-size:44px; line-height:1; text-align:center;
+    box-shadow:inset 0 -3px 0 rgba(233,228,210,.25), 3px 3px 0 rgba(242,209,60,.5); position:relative;}
+  .tile::after{content:""; position:absolute; left:0; right:0; top:50%; height:1px; background:rgba(233,228,210,.35);}
+  .vs{align-self:center; font-size:10px; letter-spacing:.2em;}
+  .clockrow{display:flex; align-items:center; gap:10px; margin-top:10px;}
+  .clockface{position:relative; width:58px; height:58px; border:2px solid var(--ink); border-radius:50%; background:radial-gradient(circle at 35% 30%, #f4eedd, var(--bone-dim)); flex:none;}
+  .clockface .hand{position:absolute; left:50%; top:50%; width:2px; height:22px; background:var(--brass); transform-origin:50% 0; }
+  .clockface .pin{position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; border-radius:50%; background:var(--ink);}
+  .clocknum{font-family:var(--cond); font-weight:700; font-size:34px; letter-spacing:.06em; line-height:1;}
+  .clocksub{font-size:9px; letter-spacing:.26em; text-transform:uppercase;}
+  .live{display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--acid); border:1px solid var(--ink); vertical-align:middle; margin-right:5px;}
+  .lever{display:flex; align-items:center; gap:9px; width:100%; text-align:left; background:var(--bone); border:2px solid var(--ink); padding:7px 9px; margin-bottom:7px; font-size:11px; letter-spacing:.22em; text-transform:uppercase;}
+  .lever:last-child{margin-bottom:0;}
+  .lever .slot{width:34px; height:10px; border:2px solid var(--ink); position:relative; flex:none; background:#fff6;}
+  .lever .knob{position:absolute; top:-3px; width:10px; height:12px; background:var(--ink);}
+  .lever[data-mode="attack"] .knob{right:-2px;} .lever[data-mode="balance"] .knob{left:10px;} .lever[data-mode="defend"] .knob{left:-2px;}
+  .lever .dot{margin-left:auto; width:9px; height:9px; border-radius:50%; border:1px solid var(--ink); background:transparent; flex:none;}
+  .lever.active{background:var(--ink); color:var(--bone);}
+  .lever.active .dot{background:var(--acid);}
+  .lever.active .slot{border-color:var(--bone);} .lever.active .knob{background:var(--acid);}
+  .lever .key{font-size:9px; opacity:.75;}
+  .bar{height:12px; border:2px solid var(--ink); position:relative; background:#fff6; overflow:hidden;}
+  .bar .fill{position:absolute; top:0; bottom:0; left:0; background:var(--green-2);}
+  .bar .mid{position:absolute; left:50%; top:-2px; bottom:-2px; width:2px; background:var(--ink);}
+  .barlab{display:flex; justify-content:space-between; font-size:9px; letter-spacing:.22em; text-transform:uppercase; margin-top:4px;}
+  #powerWrap .fill{background:var(--acid);}
+  .statgrid{display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; font-size:10px; letter-spacing:.12em; text-transform:uppercase;}
+  .statgrid b{font-family:var(--cond); font-size:20px; letter-spacing:.04em; display:block; line-height:1.1;}
+  footer{display:flex; justify-content:space-between; border-top:2px solid var(--ink); margin-top:10px; padding-top:7px; font-size:9px; letter-spacing:.26em; text-transform:uppercase;}
+  #banner{position:absolute; inset:0; display:none; align-items:center; justify-content:center; pointer-events:none;}
+  #banner .card{background:var(--bone); border:3px solid var(--ink); box-shadow:8px 8px 0 rgba(20,35,26,.35); padding:18px 26px; text-align:center; pointer-events:auto; max-width:82%;}
+  #banner h3{font-family:var(--cond); font-size:40px; letter-spacing:.16em; text-transform:uppercase; line-height:1;}
+  #banner p{font-size:11px; letter-spacing:.18em; text-transform:uppercase; margin:8px 0 12px; line-height:1.8;}
+  #banner button{background:var(--acid); border:2px solid var(--ink); padding:8px 18px; font-size:11px; letter-spacing:.24em; text-transform:uppercase; font-weight:700;}
+  #banner button:hover{background:var(--ink); color:var(--acid);}
+  @media (max-width:900px){
+    main{grid-template-columns:1fr;}
+    aside{flex-direction:row; flex-wrap:wrap;} aside .panel{flex:1 1 220px;}
+    .headmeta{display:none;}
+  }
+  @media (max-width:640px){
+    .underbar .keys{display:none;}
+    .underbar::before{content:"DRAG to move · tap lever to reshape"; letter-spacing:.14em;}
+    body{padding:8px;}
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+  <header>
+    <div class="mast">
+      <h1>Stoppage <span class="mis">Time</span></h1>
+      <p>Floodlit tactics desk · match-day technical sheet № 01</p>
+    </div>
+    <div class="headmeta">
+      <div><b>5 v 5</b> · 90-second match</div>
+      <div>Desk XI vs Night Shift</div>
+      <div>Lever changes shape live</div>
+    </div>
+  </header>
+  <main>
+    <section class="pitchwrap">
+      <div class="figlabel"><span>Fig. 01 — Pitch, plan view</span><span id="phaseLabel">Kick-off</span></div>
+      <canvas id="pitch" width="960" height="600"></canvas>
+      <div id="banner"><div class="card">
+        <h3 id="bannerTitle">Full time</h3>
+        <p id="bannerText"></p>
+        <button id="bannerBtn">Rematch</button>
+      </div></div>
+      <div class="underbar">
+        <span class="keys"><b>WASD</b> move · <b>MOUSE</b> aim · hold <b>SPACE</b> shoot · <b>J</b> pass · <b>1·2·3</b> lever · <b>SHIFT</b> sprint</span>
+        <button id="rematchTop">Restart match</button>
+      </div>
+    </section>
+    <aside>
+      <div class="panel">
+        <h2><span>Scoreboard</span><span><span class="live"></span>Live</span></h2>
+        <div class="score">
+          <div class="team"><div class="tname">Desk XI</div><span class="tile" id="scoreHome">0</span></div>
+          <div class="vs">—</div>
+          <div class="team"><div class="tname">Night Shift</div><span class="tile" id="scoreAway">0</span></div>
+        </div>
+        <div class="clockrow">
+          <div class="clockface"><div class="hand" id="clockHand"></div><div class="pin"></div></div>
+          <div><div class="clocknum" id="clockNum">1:30</div><div class="clocksub" id="clockSub">Match clock · brass</div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2><span>Tactics lever</span><span>Fig. 02</span></h2>
+        <button class="lever" data-mode="attack"><span class="slot"><span class="knob"></span></span>Attack<span class="key">key 1</span><span class="dot"></span></button>
+        <button class="lever" data-mode="balance"><span class="slot"><span class="knob"></span></span>Balance<span class="key">key 2</span><span class="dot"></span></button>
+        <button class="lever" data-mode="defend"><span class="slot"><span class="knob"></span></span>Defend<span class="key">key 3</span><span class="dot"></span></button>
+      </div>
+      <div class="panel" id="powerWrap">
+        <h2><span>Shot power</span><span>hold space</span></h2>
+        <div class="bar"><div class="fill" id="powerFill" style="width:0%"></div></div>
+        <div class="barlab"><span>Placed</span><span id="powerPct">0%</span><span>Rising</span></div>
+      </div>
+      <div class="panel">
+        <h2><span>Momentum · 60 s</span><span>Fig. 03</span></h2>
+        <div class="bar"><div class="fill" id="momFill" style="left:50%;width:0%"></div><div class="mid"></div></div>
+        <div class="barlab"><span>Night Shift</span><span>Desk XI</span></div>
+        <h2 style="margin-top:12px"><span>Team stamina</span><span id="stamPct">100%</span></h2>
+        <div class="bar"><div class="fill" id="stamFill" style="width:100%"></div></div>
+      </div>
+      <div class="panel">
+        <h2><span>Match data</span><span>Fig. 04</span></h2>
+        <div class="statgrid">
+          <div>Shots<b id="statShots">0 – 0</b></div>
+          <div>Possession<b id="statPoss">50%</b></div>
+          <div>Passes<b id="statPass">0</b></div>
+          <div>Shape<b id="statShape">Balance</b></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    <span>Sheet № 01 · Risograph duotone · Deep green / bone</span>
+    <span id="footNote">Draw at full time → golden goal</span>
+  </footer>
+</div>
+<script type="module" src="src/game.js"></script>
+</body>
+</html>
