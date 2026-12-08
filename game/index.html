@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230e3b24'/%3E%3Ccircle cx='8' cy='8' r='4.5' fill='%23e9e4d2'/%3E%3C/svg%3E">
 <title>STOPPAGE TIME — Floodlit Tactics Desk</title>
 <style>
   :root{
@@ -46,10 +47,12 @@
   .score{display:flex; align-items:stretch; justify-content:space-between; gap:8px;}
   .team{flex:1; text-align:center;}
   .team .tname{font-size:9px; letter-spacing:.24em; text-transform:uppercase; margin-bottom:5px;}
-  .tile{display:inline-block; min-width:52px; padding:4px 0 2px; background:var(--ink); color:var(--bone);
-    font-family:var(--cond); font-weight:700; font-size:44px; line-height:1; text-align:center;
+  .tile{display:inline-block; min-width:58px; padding:4px 0 2px; background:var(--ink); color:var(--bone);
+    font-family:var(--cond); font-weight:700; font-size:50px; line-height:1; text-align:center;
     box-shadow:inset 0 -3px 0 rgba(233,228,210,.25), 3px 3px 0 rgba(242,209,60,.5); position:relative;}
   .tile::after{content:""; position:absolute; left:0; right:0; top:50%; height:1px; background:rgba(233,228,210,.35);}
+  .tile.flip{animation:tileflip .45s ease;}
+  @keyframes tileflip{0%{transform:rotateX(0)}45%{transform:rotateX(88deg); background:var(--green-2)}100%{transform:rotateX(0)}}
   .vs{align-self:center; font-size:10px; letter-spacing:.2em;}
   .clockrow{display:flex; align-items:center; gap:10px; margin-top:10px;}
   .clockface{position:relative; width:58px; height:58px; border:2px solid var(--ink); border-radius:50%; background:radial-gradient(circle at 35% 30%, #f4eedd, var(--bone-dim)); flex:none;}
@@ -68,6 +71,7 @@
   .lever.active .dot{background:var(--acid);}
   .lever.active .slot{border-color:var(--bone);} .lever.active .knob{background:var(--acid);}
   .lever .key{font-size:9px; opacity:.75;}
+  .lever .desc{display:block; font-size:8.5px; letter-spacing:.14em; opacity:.7; margin-top:2px; text-transform:none;}
   .bar{height:12px; border:2px solid var(--ink); position:relative; background:#fff6; overflow:hidden;}
   .bar .fill{position:absolute; top:0; bottom:0; left:0; background:var(--green-2);}
   .bar .mid{position:absolute; left:50%; top:-2px; bottom:-2px; width:2px; background:var(--ink);}
@@ -105,7 +109,7 @@
     <div class="headmeta">
       <div><b>5 v 5</b> · 90-second match</div>
       <div>Desk XI vs Night Shift</div>
-      <div>Lever changes shape live</div>
+      <div><b>One lever</b> reshapes the team live</div>
     </div>
   </header>
   <main>
@@ -137,9 +141,9 @@
       </div>
       <div class="panel">
         <h2><span>Tactics lever</span><span>Fig. 02</span></h2>
-        <button class="lever" data-mode="attack"><span class="slot"><span class="knob"></span></span>Attack<span class="key">key 1</span><span class="dot"></span></button>
-        <button class="lever" data-mode="balance"><span class="slot"><span class="knob"></span></span>Balance<span class="key">key 2</span><span class="dot"></span></button>
-        <button class="lever" data-mode="defend"><span class="slot"><span class="knob"></span></span>Defend<span class="key">key 3</span><span class="dot"></span></button>
+        <button class="lever" data-mode="attack"><span class="slot"><span class="knob"></span></span><span>Attack<span class="desc">three men past halfway</span></span><span class="key">key 1</span><span class="dot"></span></button>
+        <button class="lever" data-mode="balance"><span class="slot"><span class="knob"></span></span><span>Balance<span class="desc">two even lines</span></span><span class="key">key 2</span><span class="dot"></span></button>
+        <button class="lever" data-mode="defend"><span class="slot"><span class="knob"></span></span><span>Defend<span class="desc">a wall in our box</span></span><span class="key">key 3</span><span class="dot"></span></button>
       </div>
       <div class="panel" id="powerWrap">
         <h2><span>Shot power</span><span>hold space</span></h2>

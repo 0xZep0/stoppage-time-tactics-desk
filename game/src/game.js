@@ -51,10 +51,13 @@ const sfx = {
 };
 
 // ---------- formations ----------
+// v2: shapes are pushed to extremes so the lever reads in a still frame —
+// ATTACK puts three men past halfway, DEFEND folds all four outfielders into
+// a wall inside our own third, BALANCE holds two even lines.
 const FORM = {
-  attack:  [ [0.05,0.50], [0.30,0.50], [0.55,0.27], [0.55,0.73], [0.72,0.50] ],
-  balance: [ [0.03,0.50], [0.18,0.30], [0.18,0.70], [0.38,0.50], [0.50,0.50] ],
-  defend:  [ [0.03,0.50], [0.14,0.31], [0.14,0.69], [0.26,0.42], [0.26,0.58] ],
+  attack:  [ [0.06,0.50], [0.34,0.50], [0.60,0.24], [0.60,0.76], [0.80,0.50] ],
+  balance: [ [0.03,0.50], [0.18,0.30], [0.18,0.70], [0.40,0.50], [0.52,0.50] ],
+  defend:  [ [0.03,0.50], [0.12,0.28], [0.12,0.72], [0.22,0.40], [0.22,0.60] ],
 };
 const ROLES = ['GK','DF','DF','MF','FW'];
 const NUMS  = [1, 4, 5, 8, 9];
@@ -85,6 +88,11 @@ const S = {
   mouse: { x: 900, y: 300, down: false, seen: false },
   keys: {}, momentum: 0, flash: '', flashT: 0, dust: [],
   kickTeam: 0, switchT: 0, aiThink: 0, passTarget: null, protect: 0,
+  // v2 feel systems: shape transition, ball trail, shake, hit-stop, net ripple,
+  // celebration confetti, tackle rings, goal scorer hop
+  shapeT: 0, shapeFrom: null, trail: [], shake: 0, freeze: 0,
+  netT: 0, netSide: 0, netY: 300, confetti: [], rings: [], celebrateT: 0, celebrateTeam: 0,
+  lastScore: [0, 0],
 };
 const allPlayers = () => [...S.home, ...S.away];
 
@@ -114,6 +122,8 @@ function resetMatch(){
   S.score = [0, 0]; S.shots = [0, 0]; S.passes = 0; S.poss = [0, 0];
   S.clock = 90; S.golden = false; S.stamina = 100; S.momentum = 0;
   S.mode = 'balance'; syncLevers();
+  S.shapeT = 0; S.shapeFrom = null; S.trail = []; S.shake = 0; S.freeze = 0;
+  S.netT = 0; S.confetti = []; S.rings = []; S.celebrateT = 0; S.lastScore = [0, 0];
   hideBanner(); kickoff(0); syncHUD();
 }
 
@@ -129,12 +139,19 @@ function showBanner(title, text, btn){
   $('banner').style.display = 'flex';
 }
 function hideBanner(){ $('banner').style.display = 'none'; }
+function flipTile(id){
+  const el = $(id); if (!el) return;
+  el.classList.remove('flip'); void el.offsetWidth; el.classList.add('flip');
+}
 function fmtClock(){
   if (S.golden) return 'GG';
   const s = Math.max(0, Math.ceil(S.clock));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 function syncHUD(){
+  if (!SHOT && S.score[0] !== S.lastScore[0]){ flipTile('scoreHome'); }
+  if (!SHOT && S.score[1] !== S.lastScore[1]){ flipTile('scoreAway'); }
+  S.lastScore = [S.score[0], S.score[1]];
   $('scoreHome').textContent = S.score[0]; $('scoreAway').textContent = S.score[1];
   $('clockNum').textContent = fmtClock();
   $('clockSub').textContent = S.golden ? 'Golden goal · next goal wins' : 'Match clock · brass';
@@ -186,8 +203,13 @@ $('rematchTop').addEventListener('click', () => resetMatch());
 
 function setMode(m){
   if (S.mode === m) return;
+  // remember where every outfielder's slot was, so the redraw can draw the surge
+  S.shapeFrom = S.home.map(p => slotXY(p.fx, p.fy, 0));
+  S.shapeT = 1;
+  S.stamina = clamp(S.stamina - 2.5, 0, 100); // throwing the lever costs legs
   S.mode = m; setFormation(S.home, m); syncLevers(); sfx.lever();
-  flash('SHAPE — ' + m.toUpperCase(), 0.7);
+  flash('SHAPE — ' + m.toUpperCase(), 0.9);
+  S.rings.push({ x: 480, y: 300, t: 0.8, max: 0.8, r0: 74, r1: 230 });
 }
 function flash(t, dur=1.4){ S.flash = t; S.flashT = dur; }
 
@@ -225,7 +247,9 @@ function releaseShot(){
   S.ball.h = S.power > 0.78 ? 1 : 0;
   S.ball.owner = null; S.ball.lastTouch = 0; S.shots[0]++;
   c.face = Math.atan2(ry, rx);
-  dust(S.ball.x, S.ball.y, 6); sfx.kick(); S.power = 0;
+  dust(S.ball.x, S.ball.y, 6); sfx.kick();
+  if (S.power > 0.55) S.shake = Math.max(S.shake, 2 + S.power * 3); // a struck ball thuds the sheet
+  S.power = 0;
 }
 function tryPass(){
   if (S.phase !== 'play') return;
@@ -258,7 +282,8 @@ function tryTackle(){
     if (rng() < 0.68){
       S.ball.owner = c; S.ball.lastTouch = 0; carrier.cool = 0.5;
       dust(c.x, c.y, 8); sfx.pass();
-    } else { c.lunge = 0.45; }
+      S.rings.push({ x: c.x, y: c.y, t: 0.4, max: 0.4, r0: 8, r1: 38 });
+    } else { c.lunge = 0.45; dust(c.x, c.y, 4); }
   } else { c.lunge = 0.3; }
 }
 function dust(x, y, n){
@@ -280,11 +305,30 @@ function gkUpdate(gk, dt){
   const threat = (gk.team === 0 ? b.vx < -60 : b.vx > 60) && !b.owner;
   let ty = clamp(b.y, P.mouth0 - 26, P.mouth1 + 26);
   let speed = 240;
+  // the read: a keeper watches the carrier's hips. When an opponent carries
+  // within shooting range, the keeper pre-shifts toward the side the carrier
+  // is facing — visible anticipation, beatable by a late switch of aim.
+  gk.lean = 0;
+  if (b.owner && b.owner.team !== gk.team){
+    const carrier = b.owner;
+    const range = Math.abs(carrier.x - ownGoalX);
+    if (range < 300){
+      const facingGoal = Math.cos(carrier.face) * dirIn < -0.35;
+      if (facingGoal){
+        const read = clamp((300 - range) / 300, 0, 1);
+        ty = clamp(lerp(ty, carrier.y + Math.sin(carrier.face) * 46, read * 0.55), P.mouth0 - 30, P.mouth1 + 30);
+        gk.lean = clamp(Math.sin(carrier.face), -1, 1) * read;
+        speed = 265;
+      }
+    }
+  }
   if (threat){
     const tHit = Math.abs((ownGoalX - b.x) / (b.vx || 1));
-    if (tHit < 0.5){ // reaction window: the keeper cannot start before this
+    // reaction window: DEFEND sharpens our keeper; the AI keeper sharpens late
+    const react = gk.team === 0 ? (S.mode === 'defend' ? 0.64 : 0.5) : (S.clock < 25 ? 0.58 : 0.5);
+    if (tHit < react){
       // imperfect read: the keeper commits to a line with error that grows with shot speed
-      if (gk.dive < 0.1) gk.aimErr = (rng() - 0.5) * 2 * (8 + Math.hypot(b.vx, b.vy) * 0.04);
+      if (gk.dive < 0.1) gk.aimErr = (rng() - 0.5) * 2 * (6 + Math.hypot(b.vx, b.vy) * 0.03);
       ty = clamp(b.y + b.vy * tHit + (gk.aimErr || 0), P.mouth0 - 30, P.mouth1 + 30);
       speed = 410; gk.dive = Math.min(1, gk.dive + dt * 6);
     }
@@ -297,12 +341,18 @@ function gkUpdate(gk, dt){
     const off = (b.y - gk.y) / 20;
     b.vx = -b.vx * 0.5 + dirIn * 140; b.vy = b.vy * 0.4 + off * 260; b.h = 0;
     b.lastTouch = gk.team; dust(b.x, b.y, 7); sfx.pass();
+    S.rings.push({ x: b.x, y: b.y, t: 0.45, max: 0.45, r0: 10, r1: 44 });
     flash('SAVED', 0.7);
   }
 }
 function aiUpdate(dt){
   const b = S.ball;
-  const late = S.clock < 20 && S.score[1] < S.score[0] ? 1.09 : 1;
+  // difficulty curve: the Night Shift warm up slow, press harder as the clock
+  // runs down, and chase the game when they trail — the last 20 seconds bite
+  const elapsed = S.golden ? 1 : 1 - S.clock / 90;
+  const trailing = S.score[1] < S.score[0] ? 1 : 0;
+  const late = (0.93 + 0.15 * elapsed) * (trailing ? 1.06 : 1) * (S.clock < 20 && trailing ? 1.05 : 1);
+  const tackleP = 0.40 + 0.12 * elapsed; // chaser gets cleaner late
   // nearest chaser
   let chaser = null, cd = 1e9;
   S.away.forEach((p, i) => { if (i === 0) return; const d = dist(p.x, p.y, b.x, b.y); if (d < cd){ cd = d; chaser = p; } });
@@ -317,7 +367,7 @@ function aiUpdate(dt){
       if (near && nd < 90){ ty += (p.y < near.y ? -70 : 70); }
       moveToward(p, tx, ty, speed * 0.92, dt);
       const dGoal = dist(p.x, p.y, P.x0, 300);
-      if (dGoal < 232 && rng() < dt * 2.0){
+      if (dGoal < 232 && rng() < dt * (1.6 + 0.9 * elapsed)){
         const gk = S.home[0];
         const aimY = gk.y < 300 ? P.mouth1 - 16 : P.mouth0 + 16;
         const d = dist(b.x, b.y, P.x0 - 8, aimY) || 1;
@@ -343,7 +393,7 @@ function aiUpdate(dt){
         p.cool = 0.7;
         // shielding: a carrier moving away from the tackler is harder to dispossess
         const away = (b.owner.vx * (b.owner.x - p.x) + b.owner.vy * (b.owner.y - p.y)) > 0;
-        if (rng() < (away ? 0.2 : 0.42)){ b.owner = p; b.lastTouch = 1; dust(p.x, p.y, 6); sfx.pass(); }
+        if (rng() < (away ? tackleP * 0.45 : tackleP)){ b.owner = p; b.lastTouch = 1; dust(p.x, p.y, 6); sfx.pass(); S.rings.push({ x: p.x, y: p.y, t: 0.4, max: 0.4, r0: 8, r1: 38 }); }
       }
     } else {
       const [hx, hy] = slotXY(p.fx, p.fy, 1);
@@ -355,6 +405,9 @@ function aiUpdate(dt){
 function homeMatesUpdate(dt){
   const b = S.ball, c = controlled();
   const stamScale = 0.74 + 0.26 * (S.stamina / 100);
+  // while the lever's redraw is live the whole side sprints to the new shape —
+  // the surge is the mechanic, so it should move like one
+  const surge = S.shapeT > 0 ? 1.38 : 1;
   // second-man press: nearest free mate closes the AI carrier in our half
   let presser = null, pd = 1e9;
   if (b.owner && b.owner.team === 1 && b.x < 580){
@@ -363,13 +416,13 @@ function homeMatesUpdate(dt){
   S.home.forEach((p, i) => {
     if (i === 0){ gkUpdate(p, dt); return; }
     if (p === c) return;
-    if (p === presser){ moveToward(p, b.owner.x, b.owner.y, 218 * stamScale, dt); return; }
+    if (p === presser){ moveToward(p, b.owner.x, b.owner.y, 218 * stamScale * (S.mode === 'defend' ? 1.1 : 1) * surge, dt); return; }
     const [hx, hy] = slotXY(p.fx, p.fy, 0);
     const shift = (b.x - 480) * 0.2;
     let tx = hx + shift, ty = hy + (b.y - 300) * 0.1;
     if (S.passTarget === p && !b.owner){ tx = b.x; ty = b.y; }
     else if (!b.owner && b.lastTouch === 0 && dist(p.x, p.y, b.x, b.y) < 130){ tx = b.x; ty = b.y; }
-    moveToward(p, tx, ty, 205 * stamScale, dt);
+    moveToward(p, tx, ty, 205 * stamScale * surge, dt);
   });
 }
 function playerUpdate(dt){
@@ -422,7 +475,7 @@ function stepBall(dt){
       if (d < 12 && d > 0.01){
         const nx = (b.x - px) / d, ny = (b.y - py) / d;
         const dot = b.vx * nx + b.vy * ny;
-        if (dot < 0){ b.vx -= 1.8 * dot * nx; b.vy -= 1.8 * dot * ny; b.vx *= 0.82; b.vy *= 0.82; sfx.post(); flash('OFF THE POST', 0.8); }
+        if (dot < 0){ b.vx -= 1.8 * dot * nx; b.vy -= 1.8 * dot * ny; b.vx *= 0.82; b.vy *= 0.82; sfx.post(); flash('OFF THE POST', 0.8); S.freeze = Math.max(S.freeze, 0.07); S.shake = Math.max(S.shake, 3.5); S.rings.push({ x: px, y: py, t: 0.5, max: 0.5, r0: 6, r1: 40 }); }
         b.x = px + nx * 12; b.y = py + ny * 12;
       }
     }
@@ -454,8 +507,19 @@ function stepBall(dt){
 function goal(team){
   if (S.phase !== 'play') return; // one goal per crossing — the net must not re-trigger it
   S.score[team]++;
+  S.netT = 1; S.netSide = team === 0 ? 1 : 0; S.netY = S.ball.y; // the net takes the ball's shape
   S.ball.owner = null; S.ball.vx = 0; S.ball.vy = 0;
   dust(S.ball.x, S.ball.y, 22); sfx.goal(); sfx.whistle(1);
+  S.freeze = Math.max(S.freeze, 0.09); S.shake = Math.max(S.shake, 5);
+  S.celebrateT = 1.6; S.celebrateTeam = team;
+  // paper confetti off the goal mouth — the sheet celebrating in its own material
+  const gx = team === 0 ? P.x1 : P.x0, gdir = team === 0 ? -1 : 1;
+  for (let i = 0; i < 34; i++){
+    S.confetti.push({ x: gx + gdir * 6, y: S.netY + (rng() - 0.5) * 60,
+      vx: gdir * (60 + rng() * 190), vy: -(40 + rng() * 160),
+      rot: rng() * 6.28, vr: (rng() - 0.5) * 14, t: 1.1 + rng() * 0.7,
+      c: i % 3 === 0 ? '#f2d13c' : i % 3 === 1 ? '#e9e4d2' : '#7fb08c' });
+  }
   flash(team === 0 ? 'GOAL — DESK XI' : 'GOAL — NIGHT SHIFT', 1.6);
   setPhaseLabel('Goal');
   if (S.golden){ fullTime(); return; }
@@ -490,6 +554,17 @@ function integrate(dt){
 // ---------- update ----------
 function update(dt){
   S.flashT = Math.max(0, S.flashT - dt);
+  S.shapeT = Math.max(0, S.shapeT - dt / 1.15);
+  S.shake = Math.max(0, S.shake - dt * 26);
+  S.netT = Math.max(0, S.netT - dt * 1.6);
+  S.celebrateT = Math.max(0, S.celebrateT - dt);
+  S.rings = S.rings.filter(r => (r.t -= dt) > 0);
+  S.confetti = S.confetti.filter(c => (c.t -= dt) > 0);
+  S.confetti.forEach(c => { c.x += c.vx * dt; c.y += c.vy * dt; c.vy += 300 * dt; c.vx *= 0.985; c.rot += c.vr * dt; });
+  // ball trail: remember the last few positions of a struck ball
+  const bsp = Math.hypot(S.ball.vx, S.ball.vy);
+  if (!S.ball.owner && bsp > 320) S.trail.push({ x: S.ball.x, y: S.ball.y, t: 0.22 });
+  S.trail = S.trail.filter(t => (t.t -= dt) > 0).slice(-14);
   S.dust = S.dust.filter(d => (d.t -= dt) > 0);
   S.dust.forEach(d => { d.x += d.vx * dt; d.y += d.vy * dt; d.vx *= 0.92; d.vy *= 0.92; });
   if (S.phase === 'kickoff'){
@@ -607,7 +682,9 @@ function drawPlayer(p){
   ctx.beginPath(); ctx.ellipse(p.x + 11, p.y + 7, 13, 5.5, 0.3, 0, 7);
   ctx.fillStyle = 'rgba(4,20,10,0.35)'; ctx.fill();
   const stretch = p.role === 'GK' ? 1 + p.dive * 0.55 : 1;
-  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.face); ctx.scale(stretch, 1);
+  // goal hop: the scoring side bounces for a beat after the net ripples
+  const hop = S.celebrateT > 0 && p.team === S.celebrateTeam ? 1 + Math.abs(Math.sin((1.6 - S.celebrateT) * 9 + p.i)) * 0.22 : 1;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.face + (p.role === 'GK' ? (p.lean || 0) * 0.4 : 0)); ctx.scale(stretch * hop, hop);
   ctx.beginPath(); ctx.arc(0, 0, 11, 0, 7);
   ctx.fillStyle = p.role === 'GK' && p.dive > 0.15 ? '#c9a227' : (home ? '#e9e4d2' : '#14231a'); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = p.role === 'GK' ? '#c9a227' : (home ? '#14231a' : '#e9e4d2'); ctx.stroke();
@@ -652,33 +729,106 @@ function drawAim(){
   ctx.lineWidth = 3.4; ctx.strokeStyle = S.power > 0.78 ? '#b3402e' : '#f2d13c'; ctx.stroke();
   ctx.restore();
 }
-function render(){
-  ctx.drawImage(pitchLayer, 0, 0);
-  // formation slot crosses (home) — the lever's target shape, always readable
-  if (S.phase === 'play' || S.phase === 'kickoff'){
-    ctx.save(); ctx.strokeStyle = 'rgba(242,209,60,0.4)'; ctx.lineWidth = 1.4;
-    for (const p of S.home.slice(1)){
+// ---------- shape made visible (v2) ----------
+// The lever's whole point must read in one still frame: a stamped shape name
+// across our half, a hull whose area visibly grows/shrinks with the mode, and
+// — during the redraw — arrows from each man's old slot to his new one.
+const SHAPE_STAMP = { attack: 'ATTACK ▲', balance: 'BALANCE ◆', defend: 'DEFEND ▼' };
+function drawShape(){
+  if (S.phase !== 'play' && S.phase !== 'kickoff') return;
+  const out = S.home.slice(1);
+  // stamped shape name, chalk double-strike, parked in our half
+  ctx.save();
+  ctx.translate(300, 300); ctx.rotate(-Math.PI / 2);
+  ctx.font = '700 58px "Arial Narrow", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(120,190,140,0.20)'; ctx.fillText(SHAPE_STAMP[S.mode], 2.4, 1.8);
+  ctx.fillStyle = 'rgba(233,228,210,0.17)'; ctx.fillText(SHAPE_STAMP[S.mode], 0, 0);
+  ctx.restore();
+  // hull through the outfielders, ordered around their centroid
+  const cx = out.reduce((s, p) => s + p.x, 0) / out.length;
+  const cy = out.reduce((s, p) => s + p.y, 0) / out.length;
+  const pts = out.map(p => [p.x, p.y]).sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+  ctx.save();
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.fillStyle = 'rgba(242,209,60,0.08)'; ctx.fill();
+  ctx.setLineDash([6, 5]); ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(242,209,60,0.45)'; ctx.stroke();
+  ctx.restore();
+  // slot crosses (the lever's target shape), swelling while the redraw runs
+  ctx.save(); ctx.strokeStyle = `rgba(242,209,60,${(0.4 + S.shapeT * 0.5).toFixed(2)})`; ctx.lineWidth = 1.6;
+  const cs = 6 + S.shapeT * 7;
+  for (const p of out){
+    const [sx, sy] = slotXY(p.fx, p.fy, 0);
+    const shx = sx + (S.ball.x - 480) * 0.2, shy = sy + (S.ball.y - 300) * 0.1;
+    ctx.beginPath();
+    ctx.moveTo(shx - cs, shy); ctx.lineTo(shx + cs, shy);
+    ctx.moveTo(shx, shy - cs); ctx.lineTo(shx, shy + cs);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // surge arrows: each man → his new slot, only while the redraw is live.
+  // Drawing from the man himself (not his old slot) keeps every arrow short,
+  // directional, and attached to the player it is moving.
+  if (S.shapeT > 0 && S.shapeFrom){
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, S.shapeT * 1.6);
+    ctx.strokeStyle = '#f2d13c'; ctx.fillStyle = '#f2d13c'; ctx.lineWidth = 2.6;
+    out.forEach((p) => {
       const [sx, sy] = slotXY(p.fx, p.fy, 0);
-      const shx = sx + (S.ball.x - 480) * 0.2, shy = sy + (S.ball.y - 300) * 0.1;
+      const nx = sx + (S.ball.x - 480) * 0.2, ny = sy + (S.ball.y - 300) * 0.1;
+      const d = dist(p.x, p.y, nx, ny); if (d < 18) return;
+      const ux = (nx - p.x) / d, uy = (ny - p.y) / d;
+      const ex = nx - ux * 10, ey = ny - uy * 10;
+      ctx.beginPath(); ctx.moveTo(p.x + ux * 13, p.y + uy * 13); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(shx - 6, shy); ctx.lineTo(shx + 6, shy);
-      ctx.moveTo(shx, shy - 6); ctx.lineTo(shx, shy + 6);
-      ctx.stroke();
-    }
+      ctx.moveTo(nx, ny);
+      ctx.lineTo(nx - ux * 12 - uy * 5, ny - uy * 12 + ux * 5);
+      ctx.lineTo(nx - ux * 12 + uy * 5, ny - uy * 12 - ux * 5);
+      ctx.closePath(); ctx.fill();
+    });
     ctx.restore();
   }
-  // formation ghost lines for home team (the lever made visible)
-  if (S.phase === 'play' || S.phase === 'kickoff'){
-    ctx.save(); ctx.strokeStyle = 'rgba(242,209,60,0.20)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 6]);
-    const pts = S.home.slice(1).map(p => [p.x, p.y]);
-    ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
-    ctx.restore();
+}
+function drawNetRipple(){
+  if (S.netT <= 0) return;
+  const x = S.netSide === 1 ? P.x1 : P.x0, dir = S.netSide === 1 ? 1 : -1;
+  const bulge = Math.sin((1 - S.netT) * Math.PI) * 9 * S.netT;
+  ctx.save(); ctx.strokeStyle = 'rgba(233,228,210,0.85)'; ctx.lineWidth = 1.6;
+  for (let i = 1; i < 4; i++){
+    const nx = x + dir * i * P.depth / 4;
+    ctx.beginPath();
+    ctx.moveTo(nx, P.mouth0);
+    ctx.quadraticCurveTo(nx + dir * bulge, S.netY, nx, P.mouth1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function render(){
+  ctx.save();
+  if (S.shake > 0.2) ctx.translate((rng() - 0.5) * S.shake, (rng() - 0.5) * S.shake);
+  ctx.drawImage(pitchLayer, 0, 0);
+  drawShape();
+  drawNetRipple();
+  // ball trail under the players
+  for (const t of S.trail){
+    ctx.beginPath(); ctx.arc(t.x, t.y, 3 + 6 * (t.t / 0.22), 0, 7);
+    ctx.fillStyle = `rgba(242,209,60,${Math.min(0.75, t.t * 2.6).toFixed(2)})`; ctx.fill();
   }
   for (const p of allPlayers()) drawPlayer(p);
   drawBall(); drawAim();
   for (const d of S.dust){
     ctx.beginPath(); ctx.arc(d.x, d.y, 2.2 * d.t, 0, 7);
     ctx.fillStyle = `rgba(233,228,210,${(d.t * 0.8).toFixed(2)})`; ctx.fill();
+  }
+  for (const r of S.rings){
+    const k = 1 - r.t / r.max;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * k, 0, 7);
+    ctx.lineWidth = 2.2; ctx.strokeStyle = `rgba(242,209,60,${((1 - k) * 0.7).toFixed(2)})`; ctx.stroke();
+  }
+  for (const c of S.confetti){
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot);
+    ctx.fillStyle = c.c; ctx.globalAlpha = Math.min(1, c.t);
+    ctx.fillRect(-4, -2, 8, 4);
+    ctx.restore();
   }
   if (S.flashT > 0){
     ctx.save();
@@ -691,6 +841,7 @@ function render(){
     ctx.save(); ctx.font = '700 30px "Arial Narrow", sans-serif'; ctx.textAlign = 'center';
     ctx.fillStyle = '#e9e4d2'; ctx.fillText('KICK-OFF', 480, 120); ctx.restore();
   }
+  ctx.restore();
 }
 
 // ---------- shot scenes (deterministic renders for screenshots/) ----------
@@ -700,17 +851,25 @@ function composeShot(kind){
     S.phase = 'kickoff'; S.phaseT = 99; S.clock = 90; S.score = [0, 0];
     setPhaseLabel('Kick-off');
   } else if (kind === 'play'){
+    // the money frame: the lever has just been thrown to ATTACK — arrows show
+    // the surge, the hull is stretched past halfway, the shot is already in
+    // flight and the keeper is at full stretch. Soccer + twist in 2 seconds.
     S.phase = 'play'; S.clock = 37; S.score = [2, 1]; S.shots = [6, 4]; S.passes = 14;
     S.poss = [31, 22]; S.stamina = 72; S.momentum = 0.45;
+    S.shapeFrom = FORM.balance.map(s => slotXY(s[0], s[1], 0));
     setModeSilent('attack');
+    S.shapeT = 0.62;
     const H = S.home, A = S.away;
-    place(H[0], 92, 300); place(H[1], 430, 385); place(H[2], 520, 190); place(H[3], 598, 215); place(H[4], 700, 298);
-    place(A[0], 884, 278); place(A[1], 752, 336); place(A[2], 806, 238); place(A[3], 648, 392); place(A[4], 560, 330);
-    A[0].dive = 0.7; A[0].face = -0.5;
-    H[4].face = 0.06; H[3].face = 0.2; H[1].face = -0.3; A[1].face = 2.8; A[2].face = 3.0;
-    S.ball.x = 717; S.ball.y = 299; S.ball.owner = H[4]; S.ball.lastTouch = 0;
-    S.ctrl = 4; S.charging = true; S.power = 0.65;
-    S.mouse.x = 904; S.mouse.y = 272; S.mouse.seen = true;
+    place(H[0], 96, 300); place(H[1], 386, 352); place(H[2], 548, 196); place(H[3], 556, 408); place(H[4], 716, 302);
+    place(A[0], 886, 262); place(A[1], 758, 348); place(A[2], 826, 196); place(A[3], 640, 398); place(A[4], 552, 322);
+    A[0].dive = 0.85; A[0].face = -0.55; A[0].lean = -0.8;
+    H[4].face = -0.12; H[3].face = 0.15; H[1].face = -0.3; H[2].face = 0.1; A[1].face = 2.8; A[2].face = 3.0;
+    // ball struck toward the top corner, trail seeded behind it
+    S.ball.x = 814; S.ball.y = 274; S.ball.vx = 720; S.ball.vy = -150; S.ball.h = 1;
+    S.ball.owner = null; S.ball.lastTouch = 0;
+    S.trail = [ { x: 724, y: 299, t: 0.04 }, { x: 744, y: 294, t: 0.08 }, { x: 764, y: 289, t: 0.12 }, { x: 782, y: 284, t: 0.16 }, { x: 798, y: 279, t: 0.2 } ];
+    S.ctrl = 4; S.charging = false; S.power = 0.72; // meter still showing the strike
+    S.mouse.x = 904; S.mouse.y = 262; S.mouse.seen = true;
     flash('SHAPE — ATTACK', 99);
     setPhaseLabel('In play');
   } else if (kind === 'end'){
@@ -729,6 +888,8 @@ function setModeSilent(m){ S.mode = m; setFormation(S.home, m); syncLevers(); }
 let last = performance.now();
 function frame(now){
   const dt = Math.min(0.033, (now - last) / 1000); last = now;
+  // hit-stop: a goal or a post clang holds the sheet still for a breath
+  if (S.freeze > 0){ S.freeze -= dt; render(); requestAnimationFrame(frame); return; }
   update(dt); render();
   requestAnimationFrame(frame);
 }
